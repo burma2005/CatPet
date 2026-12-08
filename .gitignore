@@ -1,0 +1,12 @@
+# 素材不進 repo（原始檔在 Google 相簿，清單見 README）
+source/
+assets/
+work/
+
+# 環境與打包產物（exe 放 GitHub Release）
+.venv/
+build/
+dist/
+*.exe
+*.spec
+__pycache__/

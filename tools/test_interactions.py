@@ -1,0 +1,132 @@
+"""互動測試：每段片段都能播、餵食播完回到睡覺、吃飯中加碗、動畫中切換。"""
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from PySide6.QtWidgets import QApplication
+import catpet
+
+app = QApplication(sys.argv)
+app.setQuitOnLastWindowClosed(False)
+pet = catpet.Pet(); pet.show()
+fails = []
+def expect(cond, msg):
+    print(("OK  " if cond else "FAIL"), msg, flush=True)
+    if not cond: fails.append(msg)
+
+steps = []
+for name, c in pet.clips.items():  # 每段片段載得到畫格、會開始播
+    steps += [(0, lambda n=name: pet.play_clip(name=n)),
+              (300, lambda n=name: expect(pet.mode == "clip" and pet.clip_name == n and len(pet.clip_frames) > 20 and pet.frame > 0,
+                                          f"片段 {n}：{len(pet.clip_frames)} 格，播到第 {pet.frame} 格"))]
+def auto_set(v):
+    pet.cfg["auto"] = v; pet.restart_event_timer()
+import winsound
+played = []
+_orig_play = winsound.PlaySound
+def spy(sound, flags):  # 記錄播放呼叫，測試時不真的出聲
+    played.append(sound)
+catpet.winsound.PlaySound = spy
+def last_wav(): return [p for p in played if p]
+steps += [
+    (0,     lambda: expect(pet.cfg["sound"] is False or "sound" in catpet.load_cfg(), f"聲音預設 {pet.cfg['sound']}")),
+    (0,     lambda: (played.clear(), pet.cfg.__setitem__("sound", False), pet.play_clip(name="窗外野貓"))),
+    (100,   lambda: expect(not last_wav(), f"靜音時不播聲音 {last_wav()}")),
+    (0,     lambda: (played.clear(), pet.cfg.__setitem__("sound", True), pet.play_clip(name="窗外野貓"))),
+    (100,   lambda: expect(len(last_wav()) == 1 and last_wav()[0].endswith("audio.wav"), f"開聲音後播 {last_wav()}")),
+    (0,     lambda: (played.clear(), pet.play_clip(name="抱手"))),
+    (100,   lambda: expect(not last_wav() and None in played, f"切到沒聲音的片段會停掉聲音 {played}")),
+    (0,     lambda: (pet.cfg.__setitem__("sound", False), pet.back_to_sleep())),
+    (0,     lambda: expect(len(pet.clip_frames) == 0 and len([f for f in (catpet.ASSETS / "clips" / "丟毽子").glob("*.png")]) == 154,
+                           "丟毽子重剪後 154 格（15.4 秒）")),
+]
+def size_set(v):
+    pet.cfg["size"] = v; pet.relayout()
+def centered_ok():
+    c = pet.screen().availableGeometry().center(); g = pet.geometry()
+    return abs(g.center().x() - c.x()) <= 2 and abs(g.center().y() - c.y()) <= 2 and max(g.width(), g.height()) == 640
+steps += [
+    (0,     lambda: pet.back_to_sleep()),
+    (0,     lambda: setattr(pet, "_g", pet.geometry()) or size_set("超大置中")),
+    (100,   lambda: expect(centered_ok(), f"超大置中：視窗 {pet.geometry().getRect()}，螢幕中心 {pet.screen().availableGeometry().center().toTuple()}")),
+    (0,     lambda: pet.play_clip(name="餵貓草")),
+    (100,   lambda: expect(centered_ok(), f"超大置中播片段仍置中 {pet.geometry().getRect()}")),
+    (0,     lambda: pet.back_to_sleep()),
+    (0,     lambda: size_set("中")),
+    (100,   lambda: expect(pet.geometry().bottom() == pet._g.bottom() and pet.geometry().center().x() == pet._g.center().x(),
+                           f"切回中尺寸回到原位 {pet.geometry().getRect()}")),
+    (0,     lambda: expect(len(pet.sleep_imgs) == 12, f"睡姿 {len(pet.sleep_imgs)} 張（含選舉公報紙盒 2 張）")),
+    (0,     lambda: expect(set(pet.auto_pool()) == {"蝸牛", "門上下不來", "窗外野貓", "玩魚", "玩老鼠"},
+                           f"自動觸發範圍 {pet.auto_pool()}")),
+    (0,     lambda: auto_set("關閉")),
+    (0,     lambda: expect(not pet.event_timer.isActive(), "自動事件關閉後計時器停止")),
+    (0,     lambda: auto_set("約 5 分鐘")),
+    (0,     lambda: expect(pet.event_timer.isActive() and 180_000 <= pet.event_timer.interval() <= 420_000,
+                           f"約 5 分鐘：本次間隔 {pet.event_timer.interval() / 60000:.1f} 分鐘")),
+    (0,     lambda: pet.back_to_sleep()),
+    (0,     lambda: pet.random_event()),
+    (300,   lambda: expect(pet.mode in ("clip", "event") and (pet.clip_name or pet.ev_name) in pet.auto_pool(),
+                           f"睡覺中自動觸發 → {pet.clip_name or pet.ev_name}")),
+    (0,     lambda: pet.play_clip(kind="eat")),
+    (100,   lambda: expect(pet.clip_name == "吃飯", f"餵食 {pet.clip_name}")),
+    (0,     lambda: pet.play_clip(kind="bread")),
+    (100,   lambda: expect(pet.clip_name == "餵麵包", f"餵麵包 {pet.clip_name}")),
+    (0,     lambda: pet.play_clip(kind="grass")),
+    (100,   lambda: expect(pet.clip_name == "餵貓草", f"餵貓草 {pet.clip_name}")),
+    (0,     lambda: pet.play_clip(kind="milk")),
+    (100,   lambda: expect(pet.clip_name == "喝牛奶", f"喝牛奶 {pet.clip_name}")),
+    (0,     lambda: pet.play_clip(kind="toy")),
+    (100,   lambda: expect(pet.clip_name in ("玩魚", "玩老鼠", "玩指尖陀螺"), f"丟玩具挑到 {pet.clip_name}")),
+    (0,     lambda: expect(pet.clips["手指打地鼠"]["kind"] == "play", "手指打地鼠歸在逗貓（隨機）")),
+    (0,     lambda: pet.trigger_event("窗外野貓")),
+    (300,   lambda: expect(pet.mode == "clip" and pet.clip_name == "窗外野貓", f"影片事件 {pet.clip_name}")),
+    (0,     lambda: expect(set(pet.event_names()) == {"蝸牛", "咬人", "門上下不來", "窗外野貓", "玩魚", "玩老鼠"},
+                           f"事件清單 {pet.event_names()}")),
+    (0,     lambda: pet.start_event("蝸牛")),
+    (300,   lambda: expect(pet.mode == "event" and pet.ev_step == 0 and pet.height() > 40, f"蝸牛事件開始 step={pet.ev_step}")),
+    (7500,  lambda: expect(pet.mode == "event" and pet.ev_step == 1, f"7.5 秒後進到第 2 步 step={pet.ev_step}")),
+    (5000,  lambda: expect(pet.mode == "sleep", f"蝸牛事件 12 秒播完回到睡覺 mode={pet.mode}")),
+    (0,     lambda: pet.trigger_event("門上下不來")),
+    (100,   lambda: pet.play_clip(kind="pet")),
+    (100,   lambda: expect(pet.mode == "clip", f"事件中可以切去嚕貓 mode={pet.mode}")),
+    (0,     lambda: pet.start_event()),
+    (100,   lambda: expect(pet.mode == "event" and pet.ev_name in pet.events, f"隨機事件挑到 {pet.ev_name}")),
+    (0,     lambda: pet.change_sleep(force=True)),
+    (1500,  lambda: expect(pet.mode == "sleep" and pet.windowOpacity() > 0.99, f"事件中換睡姿 mode={pet.mode}")),
+    (0,     lambda: pet.play_clip(kind="fetch")),
+    (100,   lambda: expect(pet.clips[pet.clip_name]["kind"] == "fetch", f"隨機丟毽子挑到 {pet.clip_name}")),
+    (0,     lambda: expect(not hasattr(pet, "open_album") and not (catpet.ASSETS / "memories").exists(), "回憶相簿已移除")),
+    (0,     lambda: expect(all(c in pet.clips for _, c in catpet.FEED_MENU + catpet.TOY_MENU),
+                           f"餵食／玩具子選單的片段都存在 {[c for _, c in catpet.FEED_MENU + catpet.TOY_MENU]}")),
+    # 逗貓播完一定被咬（測試時把機率設成 1）
+    (0,     lambda: (setattr(catpet, "AFTER_PLAY_CHANCE", 1.0), pet.play_clip(name="抱手"))),
+    (5500,  lambda: expect(pet.mode == "event" and pet.ev_name == "咬人", f"逗貓後出現咬人 mode={pet.mode} {pet.ev_name}")),
+    (0,     lambda: (setattr(catpet, "AFTER_PLAY_CHANCE", 1.0), pet.play_clip(name="被窩裡摸頭"))),
+    (7000,  lambda: expect(pet.mode == "sleep", f"嚕貓播完不會出現咬人 mode={pet.mode}")),
+    (0,     lambda: setattr(catpet, "AFTER_PLAY_CHANCE", 0.35)),
+    (0,     lambda: pet.play_clip(kind="play")),
+    (100,   lambda: expect(pet.clips[pet.clip_name]["kind"] == "play", f"隨機逗貓挑到 {pet.clip_name}")),
+    (0,     lambda: pet.play_clip(kind="pet")),
+    (100,   lambda: expect(pet.clips[pet.clip_name]["kind"] == "pet", f"隨機嚕貓挑到 {pet.clip_name}")),
+    (0,     lambda: pet.play_clip(kind="drink")),
+    (2000,  lambda: expect(pet.clip_name == "喝水" and pet.frame >= 15, f"喝水播放中 frame={pet.frame}")),
+    (0,     lambda: pet.play_clip(kind="drink")),
+    (100,   lambda: expect(pet.clip_name == "喝水" and pet.frame <= 2, f"喝水中再按從頭播 frame={pet.frame}")),
+    (0,     lambda: pet.play_clip(kind="play")),
+    (100,   lambda: expect(pet.mode == "clip" and pet.clip_name != "喝水", f"喝水中切逗貓 {pet.clip_name}")),
+    (0,     lambda: setattr(pet, "_old", pet.sleep_idx) or pet.change_sleep(force=True)),
+    (1500,  lambda: expect(pet.mode == "sleep" and pet.sleep_idx != pet._old and pet.windowOpacity() > 0.99 and not pet.clip_frames,
+                           f"動畫中換睡姿 idx {pet._old}->{pet.sleep_idx} opacity={pet.windowOpacity():.2f} 片段已釋放={not pet.clip_frames}")),
+    (0,     lambda: (setattr(catpet, "AFTER_PLAY_CHANCE", 0.0), pet.play_clip(name="抱手"))),
+    (5500,  lambda: expect(pet.mode == "sleep" and not pet.anim.isActive(), f"片段播完回到睡覺 mode={pet.mode}")),
+    (0,     lambda: setattr(catpet, "AFTER_PLAY_CHANCE", 0.35)),
+    (0,     lambda: pet.play_clip(kind="drink")),
+    (13000, lambda: expect(pet.mode == "sleep" and not pet.anim.isActive(), f"喝水播完回到睡覺 mode={pet.mode}")),
+]
+def run(i=0):
+    if i >= len(steps):
+        print("全部通過" if not fails else f"{len(fails)} 項失敗"); app.quit(); return
+    delay, fn = steps[i]
+    catpet.QTimer.singleShot(delay, lambda: (fn(), run(i + 1)))
+run()
+app.exec()
