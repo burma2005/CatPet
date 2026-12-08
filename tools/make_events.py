@@ -1,11 +1,11 @@
-"""事件素材：回憶照片做成多步驟事件，輸出 assets/events/<事件>/NN.png 與 events.json。"""
+"""照片事件素材：source/photos 的照片做成多步驟事件，輸出 assets/events/<事件>/NN.png 與 events.json；紙盒照片另存成睡姿。"""
 import json, shutil
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from rembg import remove, new_session
 
 ROOT = Path(__file__).resolve().parent.parent
-MEM = ROOT / "source" / "memories"  # 回憶照片原檔，依檔名排序編號 1–6
+MEM = ROOT / "source" / "photos"  # 事件與紙盒睡姿用的照片原檔，依檔名排序編號 1–6
 OUT = ROOT / "assets" / "events"
 session = new_session("birefnet-general-lite")
 
@@ -47,7 +47,7 @@ EVENTS = {
     ],
 }
 
-# 回憶照片裡當睡姿用的（放進睡姿輪播，不是事件）
+# 照片裡當睡姿用的（放進睡姿輪播，不是事件）
 SLEEP_DIR = ROOT / "assets" / "sleep"
 for name, im in {"選舉公報紙盒_坐": halo_cut(load(3)), "選舉公報紙盒_窩": halo_cut(load(4))}.items():
     im.save(SLEEP_DIR / f"{name}.png"); print("睡姿", name, im.size)

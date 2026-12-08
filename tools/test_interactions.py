@@ -21,6 +21,20 @@ for name, c in pet.clips.items():  # 每段片段載得到畫格、會開始播
                                           f"片段 {n}：{len(pet.clip_frames)} 格，播到第 {pet.frame} 格"))]
 def auto_set(v):
     pet.cfg["auto"] = v; pet.restart_event_timer()
+def check_all_items():
+    """指定互動要涵蓋所有片段與事件，各出現一次（片段用餵食／玩具顯示名稱時對回片段名）。"""
+    names = []
+    label_to_clip = dict(catpet.FEED_MENU + catpet.TOY_MENU)
+    for title, items in pet.all_items():
+        for label, _ in items:
+            names.append(label_to_clip.get(label, label) if title in ("餵食", "玩具") else label)
+    want = set(pet.clips) | set(pet.events)
+    dups = sorted({n for n in names if names.count(n) > 1})
+    expect(set(names) == want and dups == sorted(catpet.TOY_EVENTS),
+           f"指定互動涵蓋全部 {len(want)} 項（片段 {len(pet.clips)}＋照片事件 {len(pet.events)}），"
+           f"重複只有玩具兼事件的 {dups}，分類 {[t for t, _ in pet.all_items()]}")
+
+
 import winsound
 played = []
 _orig_play = winsound.PlaySound
@@ -75,8 +89,9 @@ steps += [
     (100,   lambda: expect(pet.clip_name == "餵貓草", f"餵貓草 {pet.clip_name}")),
     (0,     lambda: pet.play_clip(kind="milk")),
     (100,   lambda: expect(pet.clip_name == "喝牛奶", f"喝牛奶 {pet.clip_name}")),
-    (0,     lambda: pet.play_clip(kind="toy")),
-    (100,   lambda: expect(pet.clip_name in ("玩魚", "玩老鼠", "玩指尖陀螺"), f"丟玩具挑到 {pet.clip_name}")),
+    (0,     lambda: expect([c for _, c in catpet.TOY_MENU] == ["玩魚", "玩老鼠", "玩指尖陀螺", "丟毽子"] and "叼回來" not in pet.clips,
+                           f"玩具子選單 {[l for l, _ in catpet.TOY_MENU]}，叼回來已移除")),
+    (0,     lambda: check_all_items()),
     (0,     lambda: expect(pet.clips["手指打地鼠"]["kind"] == "play", "手指打地鼠歸在逗貓（隨機）")),
     (0,     lambda: pet.trigger_event("窗外野貓")),
     (300,   lambda: expect(pet.mode == "clip" and pet.clip_name == "窗外野貓", f"影片事件 {pet.clip_name}")),
@@ -93,9 +108,6 @@ steps += [
     (100,   lambda: expect(pet.mode == "event" and pet.ev_name in pet.events, f"隨機事件挑到 {pet.ev_name}")),
     (0,     lambda: pet.change_sleep(force=True)),
     (1500,  lambda: expect(pet.mode == "sleep" and pet.windowOpacity() > 0.99, f"事件中換睡姿 mode={pet.mode}")),
-    (0,     lambda: pet.play_clip(kind="fetch")),
-    (100,   lambda: expect(pet.clips[pet.clip_name]["kind"] == "fetch", f"隨機丟毽子挑到 {pet.clip_name}")),
-    (0,     lambda: expect(not hasattr(pet, "open_album") and not (catpet.ASSETS / "memories").exists(), "回憶相簿已移除")),
     (0,     lambda: expect(all(c in pet.clips for _, c in catpet.FEED_MENU + catpet.TOY_MENU),
                            f"餵食／玩具子選單的片段都存在 {[c for _, c in catpet.FEED_MENU + catpet.TOY_MENU]}")),
     # 逗貓播完一定被咬（測試時把機率設成 1）

@@ -17,9 +17,9 @@ AFTER_PLAY_EVENT, AFTER_PLAY_CHANCE = "咬人", 0.35  # 逗貓播完後有機率
 INTERVALS = {"3 分鐘": 3, "5 分鐘": 5, "10 分鐘": 10, "30 分鐘": 30}
 # 右鍵「餵食」「玩具」子選單：(顯示名稱, 片段名稱)，展開直接選
 FEED_MENU = (("吃飯", "吃飯"), ("麵包", "餵麵包"), ("水", "喝水"), ("牛奶", "喝牛奶"), ("貓草", "餵貓草"))
-TOY_MENU = (("魚", "玩魚"), ("老鼠", "玩老鼠"), ("指尖陀螺", "玩指尖陀螺"))
-# 「指定互動」子選單：會隨機的分類才需要在這裡指定（餵食、玩具已經在自己的子選單）
-KINDS = (("pet", "嚕貓"), ("play", "逗貓"), ("fetch", "丟毽子"))
+TOY_MENU = (("魚", "玩魚"), ("老鼠", "玩老鼠"), ("指尖陀螺", "玩指尖陀螺"), ("毽子", "丟毽子"))
+# 「指定互動」裡依分類列出的片段（再加上餵食、玩具、事件，涵蓋所有內容）
+KINDS = (("pet", "嚕貓"), ("play", "逗貓"))
 
 
 IMG_EXT = (".png", ".webp", ".jpg")  # 開發用 PNG；打包版轉成 WebP
@@ -55,7 +55,7 @@ class Pet(QWidget):
         for n, v in json.loads((ASSETS / "clips" / "index.json").read_text(encoding="utf-8")).items():
             self.clips[n] = v | {"dir": ASSETS / "clips" / n}
         self.clip_frames, self.clip_name, self.last_clip = [], None, None
-        # 事件：回憶照片的多步驟小劇場 [{pm, sec}, ...]
+        # 照片事件：多張照片依序播放的小劇場 [{pm, sec}, ...]
         ev_dir = ASSETS / "events"
         self.events = {n: [s | {"pm": QPixmap(str(image(ev_dir / n / s["file"])))} for s in steps]
                        for n, steps in json.loads((ev_dir / "events.json").read_text(encoding="utf-8")).items()}
@@ -255,17 +255,13 @@ class Pet(QWidget):
             sub = m.addMenu(title)
             for label, clip in items:
                 if clip in self.clips: sub.addAction(label, lambda c=clip: self.play_clip(name=c))
-        m.addAction("嚕貓", lambda: self.play_clip(kind="pet"))
-        m.addAction("逗貓", lambda: self.play_clip(kind="play"))
-        m.addAction("丟毽子", lambda: self.play_clip(kind="fetch"))
+        m.addAction("嚕貓", lambda: self.play_clip(kind="pet"))      # 隨機
+        m.addAction("逗貓", lambda: self.play_clip(kind="play"))     # 隨機
+        # 指定互動：所有片段與事件都能直接點
         sub = m.addMenu("指定互動")
-        for kind, label in KINDS:
-            for n, c in self.clips.items():
-                if c["kind"] == kind:
-                    sub.addAction(f"{label}：{n}", lambda n=n: self.play_clip(name=n))
-        ev = m.addMenu("事件")
-        for n in self.event_names():
-            ev.addAction(n, lambda n=n: self.trigger_event(n))
+        for title, items in self.all_items():
+            grp = sub.addMenu(title)
+            for label, act in items: grp.addAction(label, act)
         m.addAction("換睡姿", lambda: self.change_sleep(force=True))
         m.addSeparator()
         for title, key, table in (("大小", "size", SIZES), ("自動換睡姿", "interval", INTERVALS), ("自動事件", "auto", AUTO_EVENTS)):
@@ -278,6 +274,15 @@ class Pet(QWidget):
         m.addSeparator()
         m.addAction("結束", QApplication.quit)
         m.exec(QCursor.pos())
+
+    def all_items(self):
+        """指定互動的完整清單：[(分類, [(名稱, 動作), ...]), ...]，涵蓋所有片段與事件。"""
+        play = lambda n: (lambda: self.play_clip(name=n))
+        groups = [(label, [(n, play(n)) for n, c in self.clips.items() if c["kind"] == kind]) for kind, label in KINDS]
+        groups.append(("餵食", [(label, play(c)) for label, c in FEED_MENU if c in self.clips]))
+        groups.append(("玩具", [(label, play(c)) for label, c in TOY_MENU if c in self.clips]))
+        groups.append(("事件", [(n, (lambda n=n: self.trigger_event(n))) for n in self.event_names()]))
+        return [(t, items) for t, items in groups if items]
 
     def closeEvent(self, e):
         """桌寵視窗被關（Alt+F4、系統關機）＝整個程式結束，不留在背景。"""
