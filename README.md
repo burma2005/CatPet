@@ -2,6 +2,8 @@
 
 橘子是一隻橘虎斑貓。這個 Windows 桌寵用牠的真實照片和影片做成，平常在螢幕角落睡覺陪你上班，可以摸牠、餵牠、陪牠玩。
 
+![橘子在工作畫面上：拖曳、嚕貓、右鍵選單餵麵包、玩魚、指定互動](docs/demo.gif)
+
 ## 下載與執行
 
 到 [Releases](../../releases) 下載，點兩下就能執行：
@@ -71,7 +73,6 @@ python -m venv .venv
 .\.venv\Scripts\python tools\test_interactions.py   # 互動自動測試
 .\.venv\Scripts\python tools\test_drag.py           # 拖曳測試
 ```
-
 ### 打包
 
 ```powershell

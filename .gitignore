@@ -3,6 +3,10 @@ source/
 assets/
 work/
 
+# 錄介紹 GIF 用的腳本只留本機
+tools/demo.py
+tools/demo_input.ps1
+
 # 環境與打包產物（exe 放 GitHub Release）
 .venv/
 build/
