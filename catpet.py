@@ -1,7 +1,7 @@
 """CatPet 貓咪桌寵「橘子」：睡姿輪播陪伴上班，點一下嚕貓，右鍵選單餵食、逗貓、丟毽子、事件。"""
 import json, math, os, random, sys, time, winsound
 from pathlib import Path
-from PySide6.QtCore import Qt, QTimer, QPoint, QRectF, QPropertyAnimation
+from PySide6.QtCore import Qt, QTimer, QPoint, QRectF, QPropertyAnimation, QLockFile
 from PySide6.QtGui import QPixmap, QPainter, QAction, QActionGroup, QCursor
 from PySide6.QtWidgets import QApplication, QWidget, QMenu
 
@@ -102,8 +102,22 @@ class Pet(QWidget):
             c = (self.screen() or QApplication.primaryScreen()).availableGeometry().center()
             self.setGeometry(c.x() - w // 2, c.y() - h // 2, w, h)
         else:
+            if not self.dragging: self.keep_on_screen(w, h)
             self.setGeometry(self.anchor.x() - w // 2, self.anchor.y() - h, w, h)
         self.update()
+
+    def keep_on_screen(self, w, h):
+        """錨點不在任何螢幕上（例如上次放在已拔掉的螢幕 2）就移回主螢幕右下角；
+        超出所在螢幕的部分拉回畫面內。"""
+        a = self.anchor
+        scr = QApplication.screenAt(QPoint(a.x(), a.y() - 1))
+        if scr is None:
+            g = QApplication.primaryScreen().availableGeometry()
+            self.anchor = QPoint(g.right() - 200, g.bottom()); return
+        g = scr.availableGeometry()
+        x = min(max(a.x(), g.left() + w // 2), g.right() - w // 2)
+        y = min(max(a.y(), g.top() + h), g.bottom())
+        self.anchor = QPoint(x, y)
 
     # ---------- 繪圖 ----------
     def paintEvent(self, _):
@@ -308,5 +322,10 @@ class Pet(QWidget):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)  # 結束只走「結束」選單或桌寵 closeEvent，避免選單關閉時誤判
+    CFG_DIR.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(CFG_DIR / "running.lock"))
+    if not lock.tryLock(100):  # 已經有一隻橘子在跑：不再開第二隻
+        sys.exit(0)
     pet = Pet(); pet.show()
+    app.screenRemoved.connect(lambda _: pet.relayout())  # 螢幕被拔掉時移回還在的螢幕
     sys.exit(app.exec())

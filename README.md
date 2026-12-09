@@ -7,7 +7,7 @@
 到 [Releases](../../releases) 下載，點兩下就能執行：
 
 - `CatPet.exe`：直接下載就能執行（GitHub 不支援中文附件檔名，所以叫這個名字）。
-- `CatPet-v1.0.zip`：解壓後是 `橘子.exe`，內容跟上面相同。
+- `CatPet-v版本.zip`：解壓後是 `橘子.exe`，內容跟上面相同。
 
 說明：
 

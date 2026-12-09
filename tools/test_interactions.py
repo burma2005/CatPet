@@ -59,6 +59,18 @@ def size_set(v):
 def centered_ok():
     c = pet.screen().availableGeometry().center(); g = pet.geometry()
     return abs(g.center().x() - c.x()) <= 2 and abs(g.center().y() - c.y()) <= 2 and max(g.width(), g.height()) == 640
+def anchor_set(x, y):
+    pet.anchor = catpet.QPoint(x, y); pet.relayout()
+def on_screen():
+    g = pet.geometry()
+    return any(s.availableGeometry().contains(g) for s in app.screens())
+steps += [
+    (0,     lambda: (pet.back_to_sleep(), anchor_set(9000, 749))),  # 上次放在已經不存在的螢幕
+    (100,   lambda: expect(on_screen(), f"位置在不存在的螢幕 → 移回主螢幕 {pet.geometry().getRect()}")),
+    (0,     lambda: anchor_set(5, 300)),                             # 一半跑出左邊界
+    (100,   lambda: expect(on_screen(), f"位置超出畫面 → 拉回畫面內 {pet.geometry().getRect()}")),
+    (0,     lambda: anchor_set(1719, 1151)),
+]
 steps += [
     (0,     lambda: pet.back_to_sleep()),
     (0,     lambda: setattr(pet, "_g", pet.geometry()) or size_set("超大置中")),
