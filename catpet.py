@@ -11,6 +11,7 @@ CFG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "CatPet"
 CFG_FILE = CFG_DIR / "config.json"
 SIZES = {"小": 180, "中": 260, "大": 360, "超大置中": 640}
 CENTERED = "超大置中"  # 這個尺寸固定放在螢幕正中央，不用錨點
+MAX_PETS = 5  # 最多同時開幾隻
 AUTO_EVENTS = {"關閉": 0, "約 5 分鐘": 5, "約 15 分鐘": 15, "約 30 分鐘": 30}  # 睡覺時自動觸發事件的平均間隔
 TOY_EVENTS = ("玩魚", "玩老鼠")  # 這兩段玩具片段也算事件（「丟玩具」照樣能播）
 AFTER_PLAY_EVENT, AFTER_PLAY_CHANCE = "咬人", 0.35  # 逗貓播完後有機率接著出現，不參加睡覺時的自動抽籤
@@ -44,9 +45,10 @@ def load_cfg():
 
 
 class Pet(QWidget):
-    def __init__(self):
+    def __init__(self, slot=1):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.slot = slot  # 第幾隻（1–MAX_PETS），各自記位置，其他設定共用
         self.cfg = {"size": "中", "interval": "10 分鐘", "auto": "約 15 分鐘", "sound": False} | load_cfg()
 
         self.sleep_imgs = [QPixmap(str(p)) for p in images(ASSETS / "sleep")]
@@ -69,8 +71,11 @@ class Pet(QWidget):
         self.dragging = False
 
         # 錨點＝貓腳下中心點（螢幕座標），換圖時維持位置
+        # 每一隻各自的位置存在 anchors[slot]；沒記過的話第 1 隻在右下角，之後每隻往左排開
         scr = QApplication.primaryScreen().availableGeometry()
-        ax, ay = self.cfg.get("anchor", [scr.right() - 200, scr.bottom()])
+        saved = self.cfg.get("anchors", {}).get(str(slot)) or (self.cfg.get("anchor") if slot == 1 else None)
+        gap = SIZES.get(self.cfg["size"], 260) if self.cfg["size"] != CENTERED else 260  # 間距＝一隻貓的寬度
+        ax, ay = saved or [scr.right() - 200 - (slot - 1) * gap, scr.bottom()]
         self.anchor = QPoint(ax, ay)
 
         self.last_tick = time.monotonic()
@@ -305,27 +310,35 @@ class Pet(QWidget):
     def set_sound(self, on):
         self.cfg["sound"] = bool(on)
         if not on: self.stop_sound()
-        self.save()
+        self.save("sound")
 
     def set_cfg(self, key, val):
         self.cfg[key] = val
         if key == "interval": self.restart_switch()
         if key == "auto": self.restart_event_timer()
-        self.relayout(); self.save()
+        self.relayout(); self.save(key)
 
-    def save(self):
-        self.cfg["anchor"] = [self.anchor.x(), self.anchor.y()]
+    def save(self, key=None):
+        """寫回設定檔：先讀最新的檔案再改，只更新這一隻的位置和剛改的那項設定，
+        同時開好幾隻時不會互相蓋掉。"""
+        disk = load_cfg()
+        if key: disk[key] = self.cfg[key]
+        disk.setdefault("anchors", {})[str(self.slot)] = [self.anchor.x(), self.anchor.y()]
+        if self.slot == 1: disk.pop("anchor", None)  # 舊版單一位置的欄位，第 1 隻接手後移除
         CFG_DIR.mkdir(parents=True, exist_ok=True)
-        CFG_FILE.write_text(json.dumps(self.cfg, ensure_ascii=False), encoding="utf-8")
+        CFG_FILE.write_text(json.dumps(disk, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)  # 結束只走「結束」選單或桌寵 closeEvent，避免選單關閉時誤判
     CFG_DIR.mkdir(parents=True, exist_ok=True)
-    lock = QLockFile(str(CFG_DIR / "running.lock"))
-    if not lock.tryLock(100):  # 已經有一隻橘子在跑：不再開第二隻
+    # 最多同時 MAX_PETS 隻：依序搶 pet1.lock … pet5.lock，搶到第幾個就是第幾隻；都被占了就不開
+    for slot in range(1, MAX_PETS + 1):
+        lock = QLockFile(str(CFG_DIR / f"pet{slot}.lock"))
+        if lock.tryLock(100): break
+    else:
         sys.exit(0)
-    pet = Pet(); pet.show()
+    pet = Pet(slot); pet.show()
     app.screenRemoved.connect(lambda _: pet.relayout())  # 螢幕被拔掉時移回還在的螢幕
     sys.exit(app.exec())
